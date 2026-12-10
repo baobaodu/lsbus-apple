@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingTimetable = false
     @State private var showingAbout = false
+    @State private var showingAddLine = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,6 +19,20 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingAbout) {
             aboutSheet
+        }
+        .sheet(isPresented: $showingAddLine) {
+            addLineSheet
+        }
+    }
+
+    @ViewBuilder
+    private var addLineSheet: some View {
+        if #available(iOS 16.0, *) {
+            AddLineSheetView(viewModel: viewModel)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            AddLineSheetView(viewModel: viewModel)
         }
     }
 
@@ -91,6 +106,26 @@ struct ContentView: View {
                             .buttonStyle(.plain)
                             .id(line.code)
                         }
+
+                        Button {
+                            showingAddLine = true
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                Text("添加")
+                                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(TransitTheme.routePineSoft)
+                            )
+                            .foregroundStyle(TransitTheme.routePine)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("添加或管理公交线路")
                     }
                     .padding(.leading, 16)
                     .padding(.trailing, 4)

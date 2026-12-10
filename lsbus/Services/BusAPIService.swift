@@ -21,6 +21,7 @@ enum BusAPIError: LocalizedError {
 }
 
 nonisolated protocol BusAPIServiceProtocol: Sendable {
+    func fetchAllRoutes() async throws -> [BusRouteCatalogItem]
     func fetchRouteSegments(routeId: String) async throws -> [BusSegment]
     func fetchRealtimeCars(routeId: String, stationId: String) async throws -> RealtimeStationPayload
     func fetchPlannedDepartures(routeId: String) async throws -> [String: [PlannedDeparture]]
@@ -30,6 +31,7 @@ nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendabl
     private let session: URLSession
 
     private static let proxyBaseURL = "https://www.njlsgj.com/mobile/service/httpget"
+    private static let allRoutesURLTemplate = "https://www.njlsgj.com/BusService/Query_AllRouteData/?timeStamp=%@&Random=%d&SignKey=%@"
     private static let stationURLTemplate = "https://www.njlsgj.com/BusService/Query_RouteStatData/?RouteID=%@&timeStamp=%@&Random=%d&SignKey=%@"
     private static let carURLTemplate = "https://www.njlsgj.com/BusService/Query_ByStationIDReturnAll/?RouteID=%@&IsmainsubCombine=1&StationID=%@&timeStamp=%@&Random=%d&SignKey=%@"
     private static let displanURLTemplate = "https://www.njlsgj.com/BusService/Query_LinemomentDisplan/?RouteID=%@&timeStamp=%@&Random=%d&SignKey=%@"
@@ -47,6 +49,39 @@ nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendabl
 
     init(session: URLSession = .shared) {
         self.session = session
+    }
+
+    func fetchAllRoutes() async throws -> [BusRouteCatalogItem] {
+        let now = Date()
+        let sign = BusCrypto.makeSignPart(date: now)
+        let serviceURL = String(
+            format: Self.allRoutesURLTemplate,
+            sign.timestamp,
+            sign.random,
+            sign.signKey
+        )
+
+        let data = try await postProxy(serviceURL: serviceURL, now: now)
+        let decoded = try JSONDecoder().decode(AllRouteResponseDTO.self, from: data)
+        let rawList = decoded.result?.RouteList ?? []
+        guard !rawList.isEmpty else {
+            throw BusAPIError.emptyResult
+        }
+
+        var seen = Set<String>()
+        var items: [BusRouteCatalogItem] = []
+        for dto in rawList {
+            let trimmedId = dto.RouteID.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedName = dto.RouteName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedId.isEmpty, !trimmedName.isEmpty else { continue }
+            let fullRouteId = trimmedId.count <= 4 ? "\(trimmedId)01" : trimmedId
+            guard seen.insert(fullRouteId).inserted else { continue }
+            items.append(BusRouteCatalogItem(routeId: fullRouteId, name: trimmedName))
+        }
+
+        return items.sorted { lhs, rhs in
+            lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
     }
 
     func fetchRouteSegments(routeId: String) async throws -> [BusSegment] {

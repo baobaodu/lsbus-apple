@@ -24,6 +24,9 @@ final class BusViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var refreshTime: Date?
     @Published private(set) var watchedStationNames: Set<String> = BusLine.importantStationNames
+    @Published private(set) var allRoutes: [BusRouteCatalogItem] = []
+    @Published private(set) var isLoadingAllRoutes: Bool = false
+    @Published private(set) var allRoutesError: String?
 
     private var refreshLocalTime: Date?
     private var autoRefreshTask: Task<Void, Never>?
@@ -33,6 +36,7 @@ final class BusViewModel: ObservableObject {
     private static let lastLineKey = "lsbus.lastSelectedLineCode"
     private static let lastSegmentsByLineKey = "lsbus.lastSelectedSegmentsByLine"
     private static let watchedStationsKey = "lsbus.watchedStationNames"
+    private static let savedLinesKey = "lsbus.savedLines"
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -45,9 +49,17 @@ final class BusViewModel: ObservableObject {
         self.apiService = apiService ?? BusAPIService()
         self.userDefaults = userDefaults
 
+        if let data = userDefaults.data(forKey: Self.savedLinesKey),
+           let decoded = try? JSONDecoder().decode([BusLine].self, from: data),
+           !decoded.isEmpty {
+            self.lines = decoded
+        }
+
         if let savedCode = userDefaults.string(forKey: Self.lastLineKey),
-           BusLine.presets.contains(where: { $0.code == savedCode }) {
+           self.lines.contains(where: { $0.code == savedCode }) {
             self.selectedLineCode = savedCode
+        } else if let firstCode = self.lines.first?.code {
+            self.selectedLineCode = firstCode
         }
 
         if let savedWatched = userDefaults.stringArray(forKey: Self.watchedStationsKey) {
@@ -142,7 +154,8 @@ final class BusViewModel: ObservableObject {
         }
 
         let targetLine = currentLine
-        let stationIds = [targetLine.stationId1, targetLine.stationId2]
+        let stationIds = resolveQueryStationIds(for: targetLine, segments: segments)
+        guard !stationIds.isEmpty else { return }
         isRefreshingCars = true
         defer { isRefreshingCars = false }
 
@@ -193,6 +206,112 @@ final class BusViewModel: ObservableObject {
     func resetWatchedStations() {
         watchedStationNames = BusLine.importantStationNames
         userDefaults.set(Array(watchedStationNames).sorted(), forKey: Self.watchedStationsKey)
+    }
+
+    // MARK: - Line Catalog & Management
+
+    func loadAllRoutes(force: Bool = false) async {
+        if !force, !allRoutes.isEmpty { return }
+        isLoadingAllRoutes = true
+        allRoutesError = nil
+        defer { isLoadingAllRoutes = false }
+
+        do {
+            allRoutes = try await apiService.fetchAllRoutes()
+        } catch {
+            if Self.isCancellationError(error) { return }
+            allRoutesError = error.localizedDescription
+        }
+    }
+
+    func isLineAdded(routeId: String) -> Bool {
+        lines.contains { $0.routeId == routeId }
+    }
+
+    func addLine(_ item: BusRouteCatalogItem, selectImmediately: Bool = true) {
+        if let existing = lines.first(where: { $0.routeId == item.routeId }) {
+            if selectImmediately {
+                selectLine(existing.code)
+            }
+            return
+        }
+
+        let newLine = BusLine(
+            code: "route_\(item.routeId)",
+            name: item.name,
+            routeId: item.routeId
+        )
+        lines.append(newLine)
+        saveLines()
+
+        if selectImmediately {
+            selectLine(newLine.code)
+        }
+    }
+
+    func removeLine(routeId: String) {
+        guard lines.count > 1,
+              let index = lines.firstIndex(where: { $0.routeId == routeId }) else {
+            return
+        }
+        let removed = lines.remove(at: index)
+        saveLines()
+
+        if selectedLineCode == removed.code, let fallback = lines.first {
+            selectLine(fallback.code)
+        }
+    }
+
+    func moveLines(fromOffsets source: IndexSet, toOffset destination: Int) {
+        lines.move(fromOffsets: source, toOffset: destination)
+        saveLines()
+    }
+
+    func moveLine(from sourceIndex: Int, to destinationIndex: Int) {
+        guard sourceIndex != destinationIndex,
+              lines.indices.contains(sourceIndex),
+              lines.indices.contains(destinationIndex) else {
+            return
+        }
+        let toOffset = destinationIndex > sourceIndex ? destinationIndex + 1 : destinationIndex
+        lines.move(fromOffsets: IndexSet(integer: sourceIndex), toOffset: toOffset)
+        saveLines()
+    }
+
+    func resetLinesToPresets() {
+        lines = BusLine.presets
+        saveLines()
+        if !lines.contains(where: { $0.code == selectedLineCode }), let first = lines.first {
+            selectLine(first.code)
+        }
+    }
+
+    private func saveLines() {
+        if let data = try? JSONEncoder().encode(lines) {
+            userDefaults.set(data, forKey: Self.savedLinesKey)
+        }
+    }
+
+    /// Resolves one query station ID per direction segment so realtime bus queries work
+    /// for both preset lines and dynamically added routes.
+    private func resolveQueryStationIds(for line: BusLine, segments: [BusSegment]) -> [String] {
+        var resolved: [String] = []
+        for (idx, seg) in segments.enumerated() {
+            let otherIds = Set(
+                segments.enumerated()
+                    .filter { $0.offset != idx }
+                    .flatMap { $0.element.stations.map(\.id) }
+            )
+            if let uniqueLast = seg.stations.last(where: { !otherIds.contains($0.id) }) {
+                resolved.append(uniqueLast.id)
+            } else if let last = seg.stations.last {
+                resolved.append(last.id)
+            }
+        }
+        if !resolved.isEmpty {
+            return resolved
+        }
+        return [line.stationId1, line.stationId2].compactMap { $0 }
     }
 
     func startAutoRefresh() {

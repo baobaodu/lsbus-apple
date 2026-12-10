@@ -2,14 +2,28 @@ import Foundation
 
 // MARK: - Domain Models
 
-struct BusLine: Identifiable, Hashable, Sendable {
+struct BusLine: Identifiable, Hashable, Codable, Sendable {
     let code: String
     let name: String
     let routeId: String
-    let stationId1: String
-    let stationId2: String
+    let stationId1: String?
+    let stationId2: String?
 
     var id: String { code }
+
+    init(
+        code: String,
+        name: String,
+        routeId: String,
+        stationId1: String? = nil,
+        stationId2: String? = nil
+    ) {
+        self.code = code
+        self.name = name
+        self.routeId = routeId
+        self.stationId1 = stationId1
+        self.stationId2 = stationId2
+    }
 
     static let presets: [BusLine] = [
         BusLine(
@@ -138,7 +152,7 @@ struct PlannedDeparture: Identifiable, Hashable, Sendable {
     var id: String { "\(time)|\(memo)" }
 
     /// Minutes from midnight (`0...1439`), if `time` is in `"HH:mm"` format.
-    var minutesFromMidnight: Int? {
+    nonisolated var minutesFromMidnight: Int? {
         let parts = time.split(separator: ":")
         guard parts.count >= 2,
               let h = Int(parts[0]),
@@ -310,6 +324,13 @@ struct BusSegment: Identifiable, Hashable, Sendable {
     }
 }
 
+struct BusRouteCatalogItem: Identifiable, Hashable, Sendable {
+    let routeId: String
+    let name: String
+
+    var id: String { routeId }
+}
+
 struct RealtimeStationPayload: Sendable {
     let stationId: String
     let serverTime: Date?
@@ -407,6 +428,19 @@ struct DisplanResultDTO: Decodable {
     let SegdownmID: LosslessString?
     let SegupmList: [DisplanItemDTO]?
     let SegdownmList: [DisplanItemDTO]?
+}
+
+struct AllRouteResponseDTO: Decodable {
+    let result: AllRouteResultDTO?
+}
+
+struct AllRouteResultDTO: Decodable {
+    let RouteList: [AllRouteItemDTO]?
+}
+
+struct AllRouteItemDTO: Decodable {
+    let RouteID: LosslessString
+    let RouteName: String
 }
 
 struct DisplanItemDTO: Decodable {
