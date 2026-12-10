@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>隐私政策 · Privacy Policy — 溧水实时公交</title>
+  <style>
+    :root {
+      --bg: #f4f6f4;
+      --surface: #ffffff;
+      --border: #e2e7e4;
+      --ink: #141917;
+      --ink-2: #5b6661;
+      --ink-3: #8c9792;
+      --pine: #0b6e4f;
+      --pine-soft: rgba(11, 110, 79, 0.10);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101312;
+        --surface: #1a1e1c;
+        --border: #2e3431;
+        --ink: #f1f4f2;
+        --ink-2: #96a19c;
+        --ink-3: #66706b;
+        --pine: #27b084;
+        --pine-soft: rgba(39, 176, 132, 0.16);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    .back {
+      display: inline-block;
+      color: var(--pine);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: 26px;
+      margin: 0 0 6px;
+    }
+    .meta {
+      font-size: 13px;
+      color: var(--ink-3);
+      margin: 0 0 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 18px;
+    }
+    h2 {
+      font-size: 16.5px;
+      margin: 18px 0 8px;
+      color: var(--ink);
+    }
+    h2:first-child { margin-top: 0; }
+    p, li {
+      font-size: 14.5px;
+      color: var(--ink-2);
+      margin: 0 0 10px;
+    }
+    ul {
+      padding-left: 18px;
+      margin: 0 0 10px;
+    }
+    li { margin-bottom: 6px; }
+    a { color: var(--pine); }
+    footer {
+      text-align: center;
+      color: var(--ink-3);
+      font-size: 12.5px;
+      margin-top: 24px;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <a class="back" href="./">← 返回首页 / Back to Home</a>
+    <h1>隐私政策 / Privacy Policy</h1>
+    <p class="meta">应用名称：溧水实时公交（Lishui Live Bus） · 更新日期 / Effective Date: 2026-12-10</p>
+
+    <section class="card">
+      <h2>中文版</h2>
+      <p>我们非常重视您的隐私。「溧水实时公交」是一款注重简洁与隐私保护的本地工具应用，本隐私政策用于说明应用如何处理信息。</p>
+
+      <h2>1. 我们不收集任何个人数据</h2>
+      <ul>
+        <li>本应用无需注册或登录账号。</li>
+        <li>本应用<strong>不请求</strong>定位（GPS）、通讯录、相机、麦克风、相册等任何系统敏感权限。</li>
+        <li>本应用<strong>不收集、不存储、不出售也不向任何第三方共享</strong>您的个人身份信息、设备标识符或使用行为分析数据。</li>
+        <li>本应用不包含任何第三方广告 SDK 或用户追踪工具。</li>
+      </ul>
+
+      <h2>2. 本机偏好存储</h2>
+      <p>您选择的常用公交线路、方向以及自定义的“关注站点”列表，仅通过 iOS 系统 <code>UserDefaults</code> 保存在您的设备本地，不会同步或上传至任何服务器。卸载应用后，这些本地偏好数据将被系统自动清除。</p>
+
+      <h2>3. 网络请求说明</h2>
+      <p>为展示实时公交位置及发车时刻表，本应用仅会向公开的公交调度查询接口发起 HTTPS 网络请求。请求参数仅包含所选公交线路及站点编号，不包含任何可识别您个人身份的信息。</p>
+
+      <h2>4. 联系我们</h2>
+      <p>如您对本隐私政策有任何疑问，请通过 GitHub Issues 与我们联系：<a href="https://github.com/baobaodu/lsbus-apple/issues" target="_blank" rel="noopener">https://github.com/baobaodu/lsbus-apple/issues</a></p>
+    </section>
+
+    <section class="card">
+      <h2>English Version</h2>
+      <p>Your privacy matters. <strong>Lishui Live Bus</strong> (溧水实时公交) is designed as a simple, privacy-first transit utility.</p>
+
+      <h2>1. Data Collection</h2>
+      <ul>
+        <li>No account registration or sign-in is required.</li>
+        <li>The app does <strong>not</strong> request Location (GPS), Contacts, Camera, Microphone, Photos, or any other sensitive device permissions.</li>
+        <li>We do <strong>not</strong> collect, store, sell, or share any personal information, device identifiers, analytics, or usage telemetry.</li>
+        <li>The app contains no third-party advertising SDKs or tracking frameworks.</li>
+      </ul>
+
+      <h2>2. Local Storage</h2>
+      <p>Your selected bus line, direction, and customized watched stations are stored solely on your device using iOS <code>UserDefaults</code>. This data never leaves your device and is automatically deleted when you uninstall the app.</p>
+
+      <h2>3. Network Requests</h2>
+      <p>To display live bus positions and daily departure timetables, the app sends HTTPS requests to a public bus schedule endpoint containing only the selected route and stop identifiers—no personal or device-identifying information is transmitted.</p>
+
+      <h2>4. Contact</h2>
+      <p>If you have any questions about this Privacy Policy, please reach out via GitHub Issues: <a href="https://github.com/baobaodu/lsbus-apple/issues" target="_blank" rel="noopener">https://github.com/baobaodu/lsbus-apple/issues</a></p>
+    </section>
+
+    <footer>
+      <p>© 2026 溧水实时公交 · Lishui Live Bus</p>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>溧水实时公交 · Lishui Live Bus — 技术支持与简介</title>
+  <style>
+    :root {
+      --bg: #f4f6f4;
+      --surface: #ffffff;
+      --muted: #ecefed;
+      --border: #e2e7e4;
+      --ink: #141917;
+      --ink-2: #5b6661;
+      --ink-3: #8c9792;
+      --pine: #0b6e4f;
+      --pine-soft: rgba(11, 110, 79, 0.10);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101312;
+        --surface: #1a1e1c;
+        --muted: #252a27;
+        --border: #2e3431;
+        --ink: #f1f4f2;
+        --ink-2: #96a19c;
+        --ink-3: #66706b;
+        --pine: #27b084;
+        --pine-soft: rgba(39, 176, 132, 0.16);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    header {
+      margin-bottom: 28px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--pine);
+      background: var(--pine-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: 28px;
+      margin: 0 0 6px;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      color: var(--ink-2);
+      font-size: 15px;
+      margin: 0;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0 0 10px;
+      color: var(--ink);
+    }
+    p, li {
+      font-size: 14.5px;
+      color: var(--ink-2);
+      margin: 0 0 10px;
+    }
+    p:last-child, ul:last-child { margin-bottom: 0; }
+    ul {
+      padding-left: 18px;
+      margin: 0 0 10px;
+    }
+    li { margin-bottom: 6px; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .btn {
+      display: inline-block;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--pine);
+      color: #fff;
+    }
+    .btn-secondary {
+      background: var(--muted);
+      color: var(--ink);
+    }
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 16px 0;
+    }
+    footer {
+      text-align: center;
+      color: var(--ink-3);
+      font-size: 12.5px;
+      margin-top: 28px;
+    }
+    footer a {
+      color: var(--pine);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <span class="badge">iOS Transit Utility</span>
+      <h1>溧水实时公交 · Lishui Live Bus</h1>
+      <p class="subtitle">简洁、无广告的南京溧水区公交实时到站与发车时刻查询工具。</p>
+    </header>
+
+    <section class="card">
+      <h2>主要功能 / Key Features</h2>
+      <ul>
+        <li><strong>实时车辆位置：</strong>直观查看公交当前停靠或行驶区段，支持自动与手动刷新。</li>
+        <li><strong>自定义关注站点：</strong>轻点任意站点即可关注或取消关注，实时显示预计到站时间与剩余站数。</li>
+        <li><strong>计划发车时刻表：</strong>查看当日计划发车班次及下一班等待时间。</li>
+        <li><strong>纯净零打扰：</strong>无需注册登录，不请求定位权限，不收集任何个人数据。</li>
+      </ul>
+      <div class="divider"></div>
+      <p>
+        <strong>English Summary:</strong> Lishui Live Bus is an independent, ad-free iOS transit utility for checking real-time bus positions, watched-stop ETAs, and daily planned departure timetables in Lishui District, Nanjing. No account sign-in or location permission is required.
+      </p>
+      <div class="actions">
+        <a class="btn" href="./privacy.html">查看隐私政策 / Privacy Policy</a>
+        <a class="btn btn-secondary" href="https://github.com/baobaodu/lsbus-apple/issues" target="_blank" rel="noopener">反馈与技术支持 / Support</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>技术支持与常见问题 / Support &amp; FAQ</h2>
+      <p><strong>为什么有时显示“暂无车”？</strong><br />
+      南京溧水区公交通常在北京时间 06:00 – 21:00 运营（具体以各线路首末班为准）。夜间停运时段线路上无在途车辆，可点击“时刻表”查看当日发车计划。</p>
+      <p><strong>Why does a route show no active buses?</strong><br />
+      Local bus lines generally operate between 06:00 and 21:00 (UTC+8, Asia/Shanghai). Outside operating hours, no live vehicles are on the road; you can still inspect the daily departure timetable and tap any stop to watch it.</p>
+      <div class="divider"></div>
+      <p>如遇线路异常、界面问题或功能建议，请通过 GitHub Issues 联系开发者：<br />
+      For bug reports or support requests, please open an issue at <a href="https://github.com/baobaodu/lsbus-apple/issues" target="_blank" rel="noopener" style="color: var(--pine);">github.com/baobaodu/lsbus-apple/issues</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>免责声明 / Disclaimer</h2>
+      <p>本应用为独立开发的非官方公共交通辅助查询工具，不隶属或代表任何公交运营机构。实时车辆及发车时刻数据来自公开公交调度查询服务，受网络与路况影响可能存在延迟，请以现场实际运行为准。</p>
+      <p>This app is an independent, unofficial transit tool and is not affiliated with any public transit operator. Real-time vehicle positions and schedules are provided for reference only.</p>
+    </section>
+
+    <footer>
+      <p>© 2026 溧水实时公交 · <a href="./privacy.html">Privacy Policy</a></p>
+    </footer>
+  </main>
+</body>
+</html>
