@@ -1,0 +1,164 @@
+import Combine
+import Foundation
+import SwiftUI
+
+@MainActor
+final class BusViewModel: ObservableObject {
+    @Published private(set) var lines: [BusLine] = BusLine.presets
+    @Published var selectedLineCode: String = "line230"
+    @Published private(set) var segments: [BusSegment] = []
+    @Published var selectedSegmentId: String?
+    @Published private(set) var isLoading: Bool = true
+    @Published private(set) var isRefreshingCars: Bool = false
+    @Published private(set) var errorMessage: String?
+    @Published private(set) var refreshTime: Date?
+
+    private var refreshLocalTime: Date?
+    private var autoRefreshTask: Task<Void, Never>?
+    private let apiService: BusAPIServiceProtocol
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+
+    init(apiService: BusAPIServiceProtocol? = nil) {
+        self.apiService = apiService ?? BusAPIService()
+    }
+
+    deinit {
+        autoRefreshTask?.cancel()
+    }
+
+    var currentLine: BusLine {
+        lines.first { $0.code == selectedLineCode } ?? lines[0]
+    }
+
+    var currentSegment: BusSegment? {
+        segments.first { $0.id == selectedSegmentId }
+    }
+
+    var stations: [BusStation] {
+        currentSegment?.stations ?? []
+    }
+
+    var firstLastTimeStr: String {
+        let info = currentSegment?.firstLastTimeStr ?? ""
+        return info.isEmpty ? "首末班：加载中..." : info
+    }
+
+    var refreshTimeStr: String {
+        guard let refreshTime else { return "--:--:--" }
+        return Self.timeFormatter.string(from: refreshTime)
+    }
+
+    func selectLine(_ code: String) {
+        guard code != selectedLineCode else { return }
+        selectedLineCode = code
+        Task {
+            await loadLineAndCars()
+        }
+    }
+
+    func loadLineAndCars() async {
+        let targetLine = currentLine
+        isLoading = true
+        errorMessage = nil
+        segments = []
+        selectedSegmentId = nil
+
+        do {
+            let fetchedSegments = try await apiService.fetchRouteSegments(routeId: targetLine.routeId)
+            // Ignore stale response if user switched lines while loading
+            guard selectedLineCode == targetLine.code else { return }
+
+            segments = fetchedSegments
+            selectedSegmentId = fetchedSegments.first?.id
+            await refreshCars(force: true)
+            isLoading = false
+        } catch {
+            guard selectedLineCode == targetLine.code else { return }
+            isLoading = false
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshCars(force: Bool = false) async {
+        guard !segments.isEmpty else { return }
+        if !force, let last = refreshLocalTime, Date().timeIntervalSince(last) <= 3.0 {
+            return
+        }
+
+        let targetLine = currentLine
+        let stationIds = [targetLine.stationId1, targetLine.stationId2]
+        isRefreshingCars = true
+        defer { isRefreshingCars = false }
+
+        do {
+            try await withThrowingTaskGroup(of: RealtimeStationPayload.self) { group in
+                for stationId in stationIds {
+                    group.addTask { [apiService] in
+                        try await apiService.fetchRealtimeCars(
+                            routeId: targetLine.routeId,
+                            stationId: stationId
+                        )
+                    }
+                }
+
+                for try await payload in group {
+                    guard selectedLineCode == targetLine.code else { return }
+                    applyRealtimePayload(payload)
+                }
+            }
+            errorMessage = nil
+        } catch {
+            guard selectedLineCode == targetLine.code else { return }
+            // Keep existing station list visible; surface error banner
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func cars(for stationId: String) -> [BusCar] {
+        currentSegment?.cars(for: stationId) ?? []
+    }
+
+    func isImportantStation(_ stationName: String) -> Bool {
+        BusLine.importantStationNames.contains(stationName)
+    }
+
+    func startAutoRefresh() {
+        autoRefreshTask?.cancel()
+        autoRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, let self else { break }
+                if self.segments.isEmpty {
+                    await self.loadLineAndCars()
+                } else {
+                    await self.refreshCars(force: false)
+                }
+            }
+        }
+    }
+
+    func stopAutoRefresh() {
+        autoRefreshTask?.cancel()
+        autoRefreshTask = nil
+    }
+
+    private func applyRealtimePayload(_ payload: RealtimeStationPayload) {
+        if let index = segments.firstIndex(where: { seg in
+            seg.stations.contains { $0.id == payload.stationId }
+        }) {
+            segments[index].cars = payload.cars
+            segments[index].firstLastTimeStr = payload.firstLastShiftInfo
+        }
+        if let serverTime = payload.serverTime {
+            refreshTime = serverTime
+        }
+        refreshLocalTime = Date()
+        isLoading = false
+    }
+}
