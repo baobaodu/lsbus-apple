@@ -23,14 +23,16 @@ enum BusAPIError: LocalizedError {
 nonisolated protocol BusAPIServiceProtocol: Sendable {
     func fetchRouteSegments(routeId: String) async throws -> [BusSegment]
     func fetchRealtimeCars(routeId: String, stationId: String) async throws -> RealtimeStationPayload
+    func fetchPlannedDepartures(routeId: String) async throws -> [String: [PlannedDeparture]]
 }
 
 nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendable {
     private let session: URLSession
 
     private static let proxyBaseURL = "https://www.njlsgj.com/mobile/service/httpget"
-    private static let stationURLTemplate = "http://223.111.7.137:2001/BusService/Query_RouteStatData/?RouteID=%@&timeStamp=%@&Random=%d&SignKey=%@"
-    private static let carURLTemplate = "http://223.111.7.137:2001/BusService/Query_ByStationIDReturnAll/?RouteID=%@&IsmainsubCombine=1&StationID=%@&timeStamp=%@&Random=%d&SignKey=%@"
+    private static let stationURLTemplate = "https://www.njlsgj.com/BusService/Query_RouteStatData/?RouteID=%@&timeStamp=%@&Random=%d&SignKey=%@"
+    private static let carURLTemplate = "https://www.njlsgj.com/BusService/Query_ByStationIDReturnAll/?RouteID=%@&IsmainsubCombine=1&StationID=%@&timeStamp=%@&Random=%d&SignKey=%@"
+    private static let displanURLTemplate = "https://www.njlsgj.com/BusService/Query_LinemomentDisplan/?RouteID=%@&timeStamp=%@&Random=%d&SignKey=%@"
 
     private static let serverDateFormatters: [DateFormatter] = {
         let formats = ["yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss"]
@@ -71,7 +73,11 @@ nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendabl
                 id: seg.SegmentID.value,
                 name: seg.SegmentName,
                 stations: seg.StationList.map { st in
-                    BusStation(id: st.StationID.value, name: st.StationName)
+                    BusStation(
+                        id: st.StationID.value,
+                        name: st.StationName,
+                        coordinate: st.StationPostion?.geoCoordinate
+                    )
                 }
             )
         }
@@ -104,7 +110,12 @@ nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendabl
                 name: bus.BusName,
                 stationId: bus.StationID.value,
                 stationName: bus.ArriveStaName ?? "",
-                arriveTime: bus.ArriveTime ?? ""
+                arriveTime: bus.ArriveTime ?? "",
+                coordinate: bus.BusPostion?.geoCoordinate,
+                leaveOrStop: Int(bus.LeaveOrStop?.value ?? "") ?? 1,
+                departureState: Int(bus.DepartureState?.value ?? "") ?? 1,
+                forecastInfo: bus.ForeCastInfo1 ?? "",
+                isLastBus: (Int(bus.ISLast?.value ?? "") ?? 0) == 1
             )
         }
 
@@ -114,6 +125,48 @@ nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendabl
             firstLastShiftInfo: realtime.FirtLastShiftInfo ?? "",
             cars: cars
         )
+    }
+
+    func fetchPlannedDepartures(routeId: String) async throws -> [String: [PlannedDeparture]] {
+        let now = Date()
+        let sign = BusCrypto.makeSignPart(date: now)
+        let encryptedRouteId = BusCrypto.encryptCode(routeId, date: now)
+
+        let serviceURL = String(
+            format: Self.displanURLTemplate,
+            encryptedRouteId,
+            sign.timestamp,
+            sign.random,
+            sign.signKey
+        )
+
+        let data = try await postProxy(serviceURL: serviceURL, now: now)
+        let decoded = try JSONDecoder().decode(DisplanResponseDTO.self, from: data)
+        guard let result = decoded.result else { return [:] }
+
+        func parseList(_ items: [DisplanItemDTO]?) -> [PlannedDeparture] {
+            (items ?? [])
+                .compactMap { item -> PlannedDeparture? in
+                    guard let rawTime = item.SendTime?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !rawTime.isEmpty else {
+                        return nil
+                    }
+                    let memo = item.Memo?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    return PlannedDeparture(time: rawTime, memo: memo)
+                }
+                .sorted { lhs, rhs in
+                    (lhs.minutesFromMidnight ?? Int.max) < (rhs.minutesFromMidnight ?? Int.max)
+                }
+        }
+
+        var scheduleBySegmentId: [String: [PlannedDeparture]] = [:]
+        if let upId = result.SegupmID?.value {
+            scheduleBySegmentId[upId] = parseList(result.SegupmList)
+        }
+        if let downId = result.SegdownmID?.value {
+            scheduleBySegmentId[downId] = parseList(result.SegdownmList)
+        }
+        return scheduleBySegmentId
     }
 
     private func postProxy(serviceURL: String, now: Date) async throws -> Data {

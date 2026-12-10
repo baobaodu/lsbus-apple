@@ -2,148 +2,258 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var viewModel: BusViewModel
+    @Namespace private var directionIndicatorNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingTimetable = false
 
     var body: some View {
-        CompatNavigationStack {
-            VStack(spacing: 0) {
-                lineSelectorBar
-                Divider()
-                statusHeader
-                mainContent
+        VStack(spacing: 0) {
+            transitHeader
+            mainContent
+        }
+        .background(TransitTheme.canvas.ignoresSafeArea())
+        .sheet(isPresented: $showingTimetable) {
+            timetableSheet
+        }
+    }
+
+    @ViewBuilder
+    private var timetableSheet: some View {
+        if #available(iOS 16.0, *) {
+            TimetableSheetView(viewModel: viewModel)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            TimetableSheetView(viewModel: viewModel)
+        }
+    }
+
+    // MARK: - Header (Headsign + Direction Rail)
+
+    private var transitHeader: some View {
+        VStack(spacing: 0) {
+            lineHeadsignStrip
+            routeMetaStrip
+
+            if !viewModel.segments.isEmpty {
+                directionSwitcher
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("实时公交")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        Task {
-                            if viewModel.segments.isEmpty {
-                                await viewModel.loadLineAndCars()
-                            } else {
-                                await viewModel.refreshCars(force: true)
+
+            if let errorMessage = viewModel.errorMessage {
+                errorBanner(errorMessage)
+            }
+        }
+        .background(TransitTheme.surface.ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(TransitTheme.hairline)
+                .frame(height: 1)
+        }
+    }
+
+    private var lineHeadsignStrip: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(viewModel.lines) { line in
+                        let isSelected = line.code == viewModel.selectedLineCode
+                        Button {
+                            viewModel.selectLine(line.code)
+                        } label: {
+                            Text(line.name)
+                                .font(.system(size: 14, weight: isSelected ? .bold : .medium, design: .rounded))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(isSelected ? TransitTheme.routePine : TransitTheme.surfaceMuted)
+                                )
+                                .foregroundStyle(isSelected ? Color.white : TransitTheme.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+            }
+
+            Button {
+                Task {
+                    if viewModel.segments.isEmpty {
+                        await viewModel.loadLineAndCars()
+                    } else {
+                        await viewModel.refreshCars(force: true)
+                    }
+                }
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(TransitTheme.surfaceMuted)
+                        .frame(width: 32, height: 32)
+
+                    if viewModel.isRefreshingCars {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(TransitTheme.routePine)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(TransitTheme.inkPrimary)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("刷新实时车辆")
+            .padding(.trailing, 14)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+    }
+
+    private var routeMetaStrip: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(TransitTheme.inkTertiary)
+                Text(viewModel.firstLastTimeStr)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(TransitTheme.inkSecondary)
+                    .lineLimit(1)
+            }
+
+            if !viewModel.segments.isEmpty {
+                Button {
+                    showingTimetable = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "calendar.badge.clock")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("时刻表")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(TransitTheme.routePine)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule()
+                            .fill(TransitTheme.routePineSoft)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: 4)
+
+            if let segment = viewModel.currentSegment {
+                let activeCount = segment.cars.filter { $0.departureState != 0 }.count
+                if activeCount > 0 {
+                    Text("\(activeCount)辆在途")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(TransitTheme.inkSecondary)
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(viewModel.errorMessage == nil ? TransitTheme.routePine : TransitTheme.signalAmber)
+                    .frame(width: 6, height: 6)
+                Text(viewModel.refreshTimeStr)
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(TransitTheme.inkTertiary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+    }
+
+    private var directionSwitcher: some View {
+        HStack(spacing: 0) {
+            ForEach(viewModel.segments) { segment in
+                let isSelected = segment.id == (viewModel.selectedSegmentId ?? viewModel.segments.first?.id)
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                        viewModel.selectedSegmentId = segment.id
+                    }
+                } label: {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Text("开往")
+                                .font(.system(size: 12, weight: .regular))
+                                .foregroundStyle(isSelected ? TransitTheme.routePine : TransitTheme.inkTertiary)
+                            Text(segment.name)
+                                .font(.system(size: 15, weight: isSelected ? .bold : .medium))
+                                .foregroundStyle(isSelected ? TransitTheme.inkPrimary : TransitTheme.inkSecondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.top, 6)
+
+                        ZStack {
+                            Rectangle()
+                                .fill(Color.clear)
+                                .frame(height: 2.5)
+
+                            if isSelected {
+                                Capsule()
+                                    .fill(TransitTheme.routePine)
+                                    .frame(width: 44, height: 2.5)
+                                    .matchedGeometryEffect(id: "directionRail", in: directionIndicatorNS)
                             }
                         }
-                    } label: {
-                        if viewModel.isRefreshingCars {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
                     }
-                    .accessibilityLabel("刷新")
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 8)
     }
 
-    // MARK: - Subviews
-
-    private var lineSelectorBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(viewModel.lines) { line in
-                    let isSelected = line.code == viewModel.selectedLineCode
-                    Button {
-                        viewModel.selectLine(line.code)
-                    } label: {
-                        Text(line.name)
-                            .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground))
-                            )
-                            .foregroundStyle(isSelected ? .white : .primary)
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(TransitTheme.signalAmber)
+            Text(message)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(TransitTheme.inkPrimary)
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            Button("重试") {
+                Task {
+                    if viewModel.segments.isEmpty {
+                        await viewModel.loadLineAndCars()
+                    } else {
+                        await viewModel.refreshCars(force: true)
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(TransitTheme.signalAmber)
         }
-        .background(Color(.systemBackground))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(TransitTheme.signalAmberSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
+
+    // MARK: - Swipeable Route Content
 
     private var segmentSelection: Binding<String> {
         Binding(
             get: { viewModel.selectedSegmentId ?? viewModel.segments.first?.id ?? "" },
-            set: { viewModel.selectedSegmentId = $0 }
-        )
-    }
-
-    private var animatedSegmentSelection: Binding<String> {
-        Binding(
-            get: { viewModel.selectedSegmentId ?? viewModel.segments.first?.id ?? "" },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.25)) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
                     viewModel.selectedSegmentId = newValue
                 }
             }
         )
-    }
-
-    private var statusHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !viewModel.segments.isEmpty {
-                Picker("方向", selection: animatedSegmentSelection) {
-                    ForEach(viewModel.segments) { segment in
-                        Text(segment.name).tag(segment.id)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            HStack(spacing: 12) {
-                Label(viewModel.firstLastTimeStr, systemImage: "clock")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(viewModel.errorMessage == nil ? Color.green : Color.orange)
-                        .frame(width: 6, height: 6)
-                    Text("刷新 \(viewModel.refreshTimeStr)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if let errorMessage = viewModel.errorMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer()
-                    Button("重试") {
-                        Task {
-                            if viewModel.segments.isEmpty {
-                                await viewModel.loadLineAndCars()
-                            } else {
-                                await viewModel.refreshCars(force: true)
-                            }
-                        }
-                    }
-                    .font(.caption.weight(.semibold))
-                }
-                .padding(8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.orange.opacity(0.12))
-                )
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color(.systemBackground))
     }
 
     @ViewBuilder
@@ -151,18 +261,20 @@ struct ContentView: View {
         if viewModel.isLoading && viewModel.segments.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
-                ProgressView("加载线路与实时车辆...")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                ProgressView()
+                    .tint(TransitTheme.routePine)
+                Text("正在获取线路与实时车辆")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(TransitTheme.inkSecondary)
                 Spacer()
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.segments.isEmpty {
             emptyStationView
         } else {
             TabView(selection: segmentSelection) {
                 ForEach(viewModel.segments) { segment in
-                    segmentStationList(for: segment)
+                    segmentRouteDiagram(for: segment)
                         .tag(segment.id)
                 }
             }
@@ -172,44 +284,78 @@ struct ContentView: View {
     }
 
     private var emptyStationView: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "bus.doubledecker")
-                .font(.system(size: 40))
-                .foregroundStyle(.tertiary)
-            Text("暂无站点数据")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button("重新加载") {
+            Image(systemName: "bus")
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(TransitTheme.inkTertiary)
+            Text("暂未获取到该线路站点")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(TransitTheme.inkSecondary)
+            Button {
                 Task { await viewModel.loadLineAndCars() }
+            } label: {
+                Text("重新加载")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(TransitTheme.routePine)
+                    )
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
             Spacer()
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private func segmentStationList(for segment: BusSegment) -> some View {
+    private func segmentRouteDiagram(for segment: BusSegment) -> some View {
         if segment.stations.isEmpty {
             emptyStationView
         } else {
-            List {
-                ForEach(Array(segment.stations.enumerated()), id: \.element.id) { index, station in
-                    let cars = segment.cars(for: station.id)
-                    let isImportant = viewModel.isImportantStation(station.name)
-                    StationRowView(
-                        station: station,
-                        cars: cars,
-                        isImportant: isImportant,
-                        isFirst: index == 0,
-                        isLast: index == segment.stations.count - 1
-                    )
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    .listRowSeparator(.hidden)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(segment.stations.enumerated()), id: \.element.id) { index, station in
+                        let isFirst = index == 0
+                        let isLast = index == segment.stations.count - 1
+                        let allCarsAtStation = segment.cars(for: station.id)
+                        // Buses stopped at this station (or at the final terminal) sit on the station row;
+                        // buses already departed (`leaveOrStop == 1`) sit on the track segment below.
+                        let stoppedCars = allCarsAtStation.filter { $0.leaveOrStop == 0 || isLast }
+                        let enRouteCars = isLast ? [] : allCarsAtStation.filter { $0.leaveOrStop == 1 }
+                        let isImportant = viewModel.isImportantStation(station.name)
+                        let estimate: NextBusEstimate? = isImportant
+                            ? segment.nextBusEstimate(forStationAt: index, now: viewModel.refreshTime ?? Date())
+                            : nil
+
+                        TransitStationRow(
+                            station: station,
+                            stoppedCars: stoppedCars,
+                            isImportant: isImportant,
+                            nextBusEstimate: estimate,
+                            isFirst: isFirst,
+                            isLast: isLast
+                        )
+
+                        if !enRouteCars.isEmpty {
+                            TransitEnRouteBusRow(cars: enRouteCars)
+                        }
+                    }
                 }
+                .padding(.vertical, 12)
+                .background(TransitTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(TransitTheme.hairline, lineWidth: 1)
+                )
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
             }
-            .listStyle(.plain)
             .refreshable {
                 await viewModel.refreshCars(force: true)
             }
@@ -217,171 +363,289 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Station Row
+// MARK: - Transit Station Row
 
-private struct StationRowView: View {
+private struct TransitStationRow: View {
     let station: BusStation
-    let cars: [BusCar]
+    let stoppedCars: [BusCar]
     let isImportant: Bool
+    let nextBusEstimate: NextBusEstimate?
     let isFirst: Bool
     let isLast: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            timelineIndicator
+        HStack(alignment: .center, spacing: 10) {
+            spineNode
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(station.name)
-                        .font(.body.weight(isImportant ? .semibold : .regular))
-                        .foregroundStyle(isImportant ? .red : .primary)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(station.name)
+                            .font(.system(
+                                size: isImportant ? 16.5 : 15.5,
+                                weight: (isImportant || isFirst || isLast) ? .bold : .medium
+                            ))
+                            .foregroundStyle(isImportant ? TransitTheme.inkPrimary : TransitTheme.inkPrimary)
 
-                    if isImportant {
-                        Text("关注")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.red.opacity(0.12)))
-                            .foregroundStyle(.red)
+                        if isFirst {
+                            terminalBadge("始")
+                        } else if isLast {
+                            terminalBadge("终")
+                        }
+
+                        if isImportant {
+                            Text("关注")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(TransitTheme.watchedCrimson)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    Capsule()
+                                        .fill(TransitTheme.watchedCrimson.opacity(0.14))
+                                )
+                        }
+                    }
+
+                    if !stoppedCars.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(stoppedCars) { car in
+                                LiveBusTag(car: car, isEnRoute: false)
+                            }
+                        }
                     }
                 }
 
-                if !cars.isEmpty {
-                    BusBadgeList(cars: cars)
+                Spacer(minLength: 8)
+
+                if let nextBusEstimate {
+                    WatchedStationETAColumn(estimate: nextBusEstimate)
                 }
             }
-            .padding(.vertical, 10)
-
-            Spacer(minLength: 0)
+            .padding(.vertical, isImportant ? 12 : 10)
+            .padding(.horizontal, 12)
+            .background(
+                Group {
+                    if isImportant {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(TransitTheme.watchedCrimsonSoft)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(TransitTheme.watchedCrimson.opacity(0.18), lineWidth: 1)
+                            )
+                    }
+                }
+            )
+            .padding(.vertical, isImportant ? 3 : 0)
         }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
     }
 
-    private var timelineIndicator: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(isFirst ? Color.clear : Color(.separator))
-                .frame(width: 2)
+    private func terminalBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(TransitTheme.routePine)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(TransitTheme.routePineSoft)
+            )
+    }
 
-            ZStack {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: cars.isEmpty ? 10 : 14, height: cars.isEmpty ? 10 : 14)
+    private var spineNode: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(isFirst ? Color.clear : TransitTheme.routePine)
+                    .frame(width: TransitTheme.spineWidth)
 
-                if !cars.isEmpty {
+                Rectangle()
+                    .fill(isLast ? Color.clear : TransitTheme.routePine)
+                    .frame(width: TransitTheme.spineWidth)
+            }
+
+            if !stoppedCars.isEmpty {
+                // Live bus stopped directly at this station
+                ZStack {
                     Circle()
-                        .stroke(dotColor.opacity(0.35), lineWidth: 4)
-                        .frame(width: 20, height: 20)
+                        .fill(TransitTheme.routePine.opacity(0.22))
+                        .frame(width: 24, height: 24)
+                    Circle()
+                        .fill(TransitTheme.routePine)
+                        .frame(width: 16, height: 16)
+                    Image(systemName: "bus.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.white)
                 }
+            } else if isImportant {
+                // Watched station crimson double-ring
+                ZStack {
+                    Circle()
+                        .fill(TransitTheme.watchedCrimson.opacity(0.18))
+                        .frame(width: 22, height: 22)
+                    Circle()
+                        .fill(TransitTheme.surface)
+                        .frame(width: 13, height: 13)
+                    Circle()
+                        .stroke(TransitTheme.watchedCrimson, lineWidth: 3)
+                        .frame(width: 13, height: 13)
+                }
+            } else if isFirst || isLast {
+                // Origin / terminal solid node
+                ZStack {
+                    Circle()
+                        .fill(TransitTheme.routePine)
+                        .frame(width: 14, height: 14)
+                    Circle()
+                        .fill(TransitTheme.surface)
+                        .frame(width: 5, height: 5)
+                }
+            } else {
+                // Standard transit stop ring
+                Circle()
+                    .fill(TransitTheme.surface)
+                    .frame(width: 10, height: 10)
+                    .overlay(
+                        Circle()
+                            .stroke(TransitTheme.routePine, lineWidth: 2.5)
+                    )
             }
-
-            Rectangle()
-                .fill(isLast ? Color.clear : Color(.separator))
-                .frame(width: 2)
         }
-        .frame(width: 22)
-    }
-
-    private var dotColor: Color {
-        if !cars.isEmpty {
-            return .accentColor
-        }
-        return isImportant ? .red : Color(.systemGray3)
+        .frame(width: TransitTheme.gutterWidth)
     }
 }
 
-// MARK: - iOS 15 Compatibility Helpers
+// MARK: - En-Route Bus Track Slot (Between Stations)
 
-private struct CompatNavigationStack<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        if #available(iOS 16.0, *) {
-            NavigationStack(root: content)
-        } else {
-            NavigationView(content: content)
-                .navigationViewStyle(.stack)
-        }
-    }
-}
-
-private struct BusBadgeList: View {
+private struct TransitEnRouteBusRow: View {
     let cars: [BusCar]
 
     var body: some View {
-        if #available(iOS 16.0, *) {
-            FlowLayout(spacing: 6) {
-                ForEach(cars) { car in
-                    badgeView(for: car)
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                Rectangle()
+                    .fill(TransitTheme.routePine)
+                    .frame(width: TransitTheme.spineWidth)
+
+                ZStack {
+                    Circle()
+                        .fill(TransitTheme.routePine.opacity(0.20))
+                        .frame(width: 24, height: 24)
+                    Circle()
+                        .fill(TransitTheme.routePine)
+                        .frame(width: 16, height: 16)
+                    Image(systemName: "bus.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.white)
                 }
             }
-        } else {
+            .frame(width: TransitTheme.gutterWidth)
+
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(cars) { car in
-                    badgeView(for: car)
+                    LiveBusTag(car: car, isEnRoute: true)
                 }
             }
-        }
-    }
+            .padding(.vertical, 5)
+            .padding(.leading, 12)
 
-    private func badgeView(for car: BusCar) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "bus.fill")
-                .font(.caption2)
-            Text("\(car.name) \(car.displayTime)")
-                .font(.caption.monospacedDigit())
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(
-            Capsule()
-                .fill(Color.accentColor.opacity(0.12))
-        )
-        .foregroundStyle(Color.accentColor)
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
     }
 }
 
-// MARK: - Simple FlowLayout for Bus Badges
+// MARK: - Live Bus Tag
 
-@available(iOS 16.0, *)
-private struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
+private struct LiveBusTag: View {
+    let car: BusCar
+    let isEnRoute: Bool
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var lineHeight: CGFloat = 0
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(car.name)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundStyle(TransitTheme.routePine)
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX + size.width > maxWidth, currentX > 0 {
-                currentX = 0
-                currentY += lineHeight + spacing
-                lineHeight = 0
+            Text(isEnRoute ? "行驶中" : "已进站")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(TransitTheme.routePine.opacity(0.85))
+
+            if !car.displayTime.isEmpty {
+                Text(car.displayTime)
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(TransitTheme.inkTertiary)
             }
-            currentX += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
         }
-
-        return CGSize(width: maxWidth.isFinite ? maxWidth : currentX, height: currentY + lineHeight)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(TransitTheme.routePineSoft)
+        )
     }
+}
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var currentX = bounds.minX
-        var currentY = bounds.minY
-        var lineHeight: CGFloat = 0
+// MARK: - Watched Station Right-Aligned ETA Readout
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX + size.width > bounds.maxX, currentX > bounds.minX {
-                currentX = bounds.minX
-                currentY += lineHeight + spacing
-                lineHeight = 0
+private struct WatchedStationETAColumn: View {
+    let estimate: NextBusEstimate
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            switch estimate {
+            case .arrived:
+                Text("已到站")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(TransitTheme.routePine)
+                Text("可立即上车")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(TransitTheme.inkSecondary)
+
+            case .approaching(let stopsAway, let estimatedMinutes, let isArrivingSoon, _):
+                if isArrivingSoon {
+                    Text("即将到站")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(TransitTheme.routePine)
+                    Text("约 1 分钟")
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(TransitTheme.routePine.opacity(0.85))
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text("\(stopsAway)")
+                            .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(TransitTheme.signalAmber)
+                        Text("站")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(TransitTheme.signalAmber)
+                    }
+                    Text("约 \(estimatedMinutes) 分钟")
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(TransitTheme.inkSecondary)
+                }
+
+            case .scheduled(let departureTime, let stopsFromStart, let estimatedMinutes):
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(departureTime)
+                        .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(TransitTheme.inkPrimary)
+                    Text("发车")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(TransitTheme.inkSecondary)
+                }
+                Text(stopsFromStart == 0 ? "约 \(estimatedMinutes) 分钟" : "距始发\(stopsFromStart)站 约\(estimatedMinutes)分")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(TransitTheme.inkTertiary)
+
+            case .noBus:
+                Text("暂无车")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(TransitTheme.inkTertiary)
             }
-            subview.place(at: CGPoint(x: currentX, y: currentY), proposal: ProposedViewSize(size))
-            currentX += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
         }
+        .multilineTextAlignment(.trailing)
     }
 }
 

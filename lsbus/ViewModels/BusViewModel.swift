@@ -10,6 +10,7 @@ final class BusViewModel: ObservableObject {
     @Published var selectedSegmentId: String?
     @Published private(set) var isLoading: Bool = true
     @Published private(set) var isRefreshingCars: Bool = false
+    @Published private(set) var isLoadingTimetable: Bool = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var refreshTime: Date?
 
@@ -46,7 +47,12 @@ final class BusViewModel: ObservableObject {
 
     var firstLastTimeStr: String {
         let info = currentSegment?.firstLastTimeStr ?? ""
-        return info.isEmpty ? "首末班：加载中..." : info
+        if info.isEmpty {
+            return "首末班 加载中..."
+        }
+        return info
+            .replacingOccurrences(of: "--", with: " – ")
+            .replacingOccurrences(of: "：", with: " ")
     }
 
     var refreshTimeStr: String {
@@ -76,7 +82,12 @@ final class BusViewModel: ObservableObject {
 
             segments = fetchedSegments
             selectedSegmentId = fetchedSegments.first?.id
+
+            async let plannedTask: [String: [PlannedDeparture]]? = try? apiService.fetchPlannedDepartures(routeId: targetLine.routeId)
             await refreshCars(force: true)
+            if let plannedBySegment = await plannedTask, selectedLineCode == targetLine.code {
+                applyPlannedDepartures(plannedBySegment)
+            }
             isLoading = false
         } catch {
             guard selectedLineCode == targetLine.code else { return }
@@ -146,6 +157,25 @@ final class BusViewModel: ObservableObject {
     func stopAutoRefresh() {
         autoRefreshTask?.cancel()
         autoRefreshTask = nil
+    }
+
+    func refreshPlannedDepartures() async {
+        let targetLine = currentLine
+        isLoadingTimetable = true
+        defer { isLoadingTimetable = false }
+
+        if let plannedBySegment = try? await apiService.fetchPlannedDepartures(routeId: targetLine.routeId),
+           selectedLineCode == targetLine.code {
+            applyPlannedDepartures(plannedBySegment)
+        }
+    }
+
+    private func applyPlannedDepartures(_ plannedBySegment: [String: [PlannedDeparture]]) {
+        for idx in segments.indices {
+            if let times = plannedBySegment[segments[idx].id] {
+                segments[idx].plannedDepartures = times
+            }
+        }
     }
 
     private func applyRealtimePayload(_ payload: RealtimeStationPayload) {
