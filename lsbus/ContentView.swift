@@ -5,6 +5,7 @@ struct ContentView: View {
     @Namespace private var directionIndicatorNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingTimetable = false
+    @State private var showingAbout = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,6 +15,20 @@ struct ContentView: View {
         .background(TransitTheme.canvas.ignoresSafeArea())
         .sheet(isPresented: $showingTimetable) {
             timetableSheet
+        }
+        .sheet(isPresented: $showingAbout) {
+            aboutSheet
+        }
+    }
+
+    @ViewBuilder
+    private var aboutSheet: some View {
+        if #available(iOS 16.0, *) {
+            AboutSheetView(viewModel: viewModel)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            AboutSheetView(viewModel: viewModel)
         }
     }
 
@@ -117,6 +132,21 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("刷新实时车辆")
+
+            Button {
+                showingAbout = true
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(TransitTheme.surfaceMuted)
+                        .frame(width: 32, height: 32)
+                    Image(systemName: "info")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(TransitTheme.inkPrimary)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关于与关注设置")
             .padding(.trailing, 14)
         }
         .padding(.top, 10)
@@ -358,7 +388,11 @@ struct ContentView: View {
                             isLoadingETA: !viewModel.hasLoadedCarsForCurrentLine,
                             isFirst: isFirst,
                             isLast: isLast
-                        )
+                        ) {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                viewModel.toggleWatchedStation(station.name)
+                            }
+                        }
 
                         if !enRouteCars.isEmpty {
                             TransitEnRouteBusRow(cars: enRouteCars)
@@ -374,7 +408,12 @@ struct ContentView: View {
                 )
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
-                .padding(.bottom, 44)
+                .padding(.bottom, 12)
+
+                Text("轻点任意站点可关注 / 取消关注并显示预计到站")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(TransitTheme.inkTertiary)
+                    .padding(.bottom, 32)
             }
             .refreshable {
                 await viewModel.refreshCars(force: true)
@@ -393,6 +432,7 @@ private struct TransitStationRow: View {
     let isLoadingETA: Bool
     let isFirst: Bool
     let isLast: Bool
+    let onToggleWatch: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -465,6 +505,10 @@ private struct TransitStationRow: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggleWatch)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(isImportant ? "轻点取消关注该站点" : "轻点关注该站点并显示预计到站")
     }
 
     private func terminalBadge(_ text: String) -> some View {

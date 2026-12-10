@@ -23,6 +23,7 @@ final class BusViewModel: ObservableObject {
     @Published private(set) var hasLoadedCarsForCurrentLine: Bool = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var refreshTime: Date?
+    @Published private(set) var watchedStationNames: Set<String> = BusLine.importantStationNames
 
     private var refreshLocalTime: Date?
     private var autoRefreshTask: Task<Void, Never>?
@@ -31,6 +32,7 @@ final class BusViewModel: ObservableObject {
 
     private static let lastLineKey = "lsbus.lastSelectedLineCode"
     private static let lastSegmentsByLineKey = "lsbus.lastSelectedSegmentsByLine"
+    private static let watchedStationsKey = "lsbus.watchedStationNames"
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -46,6 +48,10 @@ final class BusViewModel: ObservableObject {
         if let savedCode = userDefaults.string(forKey: Self.lastLineKey),
            BusLine.presets.contains(where: { $0.code == savedCode }) {
             self.selectedLineCode = savedCode
+        }
+
+        if let savedWatched = userDefaults.stringArray(forKey: Self.watchedStationsKey) {
+            self.watchedStationNames = Set(savedWatched)
         }
     }
 
@@ -172,7 +178,21 @@ final class BusViewModel: ObservableObject {
     }
 
     func isImportantStation(_ stationName: String) -> Bool {
-        BusLine.importantStationNames.contains(stationName)
+        watchedStationNames.contains(stationName)
+    }
+
+    func toggleWatchedStation(_ stationName: String) {
+        if watchedStationNames.contains(stationName) {
+            watchedStationNames.remove(stationName)
+        } else {
+            watchedStationNames.insert(stationName)
+        }
+        userDefaults.set(Array(watchedStationNames).sorted(), forKey: Self.watchedStationsKey)
+    }
+
+    func resetWatchedStations() {
+        watchedStationNames = BusLine.importantStationNames
+        userDefaults.set(Array(watchedStationNames).sorted(), forKey: Self.watchedStationsKey)
     }
 
     func startAutoRefresh() {
