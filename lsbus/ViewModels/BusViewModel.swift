@@ -7,16 +7,30 @@ final class BusViewModel: ObservableObject {
     @Published private(set) var lines: [BusLine] = BusLine.presets
     @Published var selectedLineCode: String = "line230"
     @Published private(set) var segments: [BusSegment] = []
-    @Published var selectedSegmentId: String?
+    @Published var selectedSegmentId: String? {
+        didSet {
+            guard let id = selectedSegmentId,
+                  !id.isEmpty,
+                  segments.contains(where: { $0.id == id }) else {
+                return
+            }
+            saveSegmentId(id, for: selectedLineCode)
+        }
+    }
     @Published private(set) var isLoading: Bool = true
     @Published private(set) var isRefreshingCars: Bool = false
     @Published private(set) var isLoadingTimetable: Bool = false
+    @Published private(set) var hasLoadedCarsForCurrentLine: Bool = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var refreshTime: Date?
 
     private var refreshLocalTime: Date?
     private var autoRefreshTask: Task<Void, Never>?
     private let apiService: BusAPIServiceProtocol
+    private let userDefaults: UserDefaults
+
+    private static let lastLineKey = "lsbus.lastSelectedLineCode"
+    private static let lastSegmentsByLineKey = "lsbus.lastSelectedSegmentsByLine"
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -25,8 +39,14 @@ final class BusViewModel: ObservableObject {
         return formatter
     }()
 
-    init(apiService: BusAPIServiceProtocol? = nil) {
+    init(apiService: BusAPIServiceProtocol? = nil, userDefaults: UserDefaults = .standard) {
         self.apiService = apiService ?? BusAPIService()
+        self.userDefaults = userDefaults
+
+        if let savedCode = userDefaults.string(forKey: Self.lastLineKey),
+           BusLine.presets.contains(where: { $0.code == savedCode }) {
+            self.selectedLineCode = savedCode
+        }
     }
 
     deinit {
@@ -63,6 +83,7 @@ final class BusViewModel: ObservableObject {
     func selectLine(_ code: String) {
         guard code != selectedLineCode else { return }
         selectedLineCode = code
+        userDefaults.set(code, forKey: Self.lastLineKey)
         Task {
             await loadLineAndCars()
         }
@@ -71,6 +92,7 @@ final class BusViewModel: ObservableObject {
     func loadLineAndCars() async {
         let targetLine = currentLine
         isLoading = true
+        hasLoadedCarsForCurrentLine = false
         errorMessage = nil
         segments = []
         selectedSegmentId = nil
@@ -81,16 +103,27 @@ final class BusViewModel: ObservableObject {
             guard selectedLineCode == targetLine.code else { return }
 
             segments = fetchedSegments
-            selectedSegmentId = fetchedSegments.first?.id
+            if let savedId = savedSegmentId(for: targetLine.code),
+               fetchedSegments.contains(where: { $0.id == savedId }) {
+                selectedSegmentId = savedId
+            } else {
+                selectedSegmentId = fetchedSegments.first?.id
+            }
 
             async let plannedTask: [String: [PlannedDeparture]]? = try? apiService.fetchPlannedDepartures(routeId: targetLine.routeId)
             await refreshCars(force: true)
             if let plannedBySegment = await plannedTask, selectedLineCode == targetLine.code {
                 applyPlannedDepartures(plannedBySegment)
             }
+            if selectedLineCode == targetLine.code {
+                hasLoadedCarsForCurrentLine = true
+            }
             isLoading = false
         } catch {
             guard selectedLineCode == targetLine.code else { return }
+            if Self.isCancellationError(error) {
+                return
+            }
             isLoading = false
             errorMessage = error.localizedDescription
         }
@@ -126,6 +159,9 @@ final class BusViewModel: ObservableObject {
             errorMessage = nil
         } catch {
             guard selectedLineCode == targetLine.code else { return }
+            if Self.isCancellationError(error) {
+                return
+            }
             // Keep existing station list visible; surface error banner
             errorMessage = error.localizedDescription
         }
@@ -168,6 +204,29 @@ final class BusViewModel: ObservableObject {
            selectedLineCode == targetLine.code {
             applyPlannedDepartures(plannedBySegment)
         }
+    }
+
+    private static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError || Task.isCancelled {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
+    private func savedSegmentId(for lineCode: String) -> String? {
+        let map = userDefaults.dictionary(forKey: Self.lastSegmentsByLineKey) as? [String: String]
+        return map?[lineCode]
+    }
+
+    private func saveSegmentId(_ segmentId: String, for lineCode: String) {
+        var map = (userDefaults.dictionary(forKey: Self.lastSegmentsByLineKey) as? [String: String]) ?? [:]
+        guard map[lineCode] != segmentId else { return }
+        map[lineCode] = segmentId
+        userDefaults.set(map, forKey: Self.lastSegmentsByLineKey)
     }
 
     private func applyPlannedDepartures(_ plannedBySegment: [String: [PlannedDeparture]]) {

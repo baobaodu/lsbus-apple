@@ -131,16 +131,7 @@ struct TimetableSheetView: View {
     @ViewBuilder
     private func timetableBody(for segment: BusSegment) -> some View {
         if viewModel.isLoadingTimetable && segment.plannedDepartures.isEmpty {
-            VStack(spacing: 12) {
-                Spacer()
-                ProgressView()
-                    .tint(TransitTheme.routePine)
-                Text("正在获取当日发车计划")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(TransitTheme.inkSecondary)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            TimetableSkeletonView()
         } else if segment.plannedDepartures.isEmpty {
             emptyStateView
         } else {
