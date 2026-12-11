@@ -3,6 +3,7 @@ import SwiftUI
 struct AboutSheetView: View {
     @ObservedObject var viewModel: BusViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showingResetConfirm: Bool = false
 
     private var appVersion: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -30,6 +31,16 @@ struct AboutSheetView: View {
             }
         }
         .background(TransitTheme.canvas.ignoresSafeArea())
+        .alert("恢复默认关注站点？", isPresented: $showingResetConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("恢复默认", role: .destructive) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.resetWatchedStations()
+                }
+            }
+        } message: {
+            Text("将覆盖当前自定义的关注站点列表，恢复为初始默认关注站点。")
+        }
     }
 
     private var header: some View {
@@ -76,7 +87,7 @@ struct AboutSheetView: View {
                 Spacer()
 
                 Button("恢复默认") {
-                    viewModel.resetWatchedStations()
+                    showingResetConfirm = true
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(TransitTheme.routePine)

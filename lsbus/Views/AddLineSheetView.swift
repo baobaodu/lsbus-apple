@@ -7,6 +7,7 @@ struct AddLineSheetView: View {
     @State private var searchText: String = ""
     @State private var isReordering: Bool = false
     @State private var draggingLine: BusLine?
+    @State private var showingResetConfirm: Bool = false
 
     private var filteredRoutes: [BusRouteCatalogItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -29,6 +30,16 @@ struct AddLineSheetView: View {
         .background(TransitTheme.canvas.ignoresSafeArea())
         .task {
             await viewModel.loadAllRoutes()
+        }
+        .alert("恢复默认线路？", isPresented: $showingResetConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("恢复默认", role: .destructive) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.resetLinesToPresets()
+                }
+            }
+        } message: {
+            Text("将清空当前自定义线路及排序，恢复为初始默认线路。")
         }
     }
 
@@ -162,9 +173,7 @@ struct AddLineSheetView: View {
                 Spacer()
 
                 Button("恢复默认") {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        viewModel.resetLinesToPresets()
-                    }
+                    showingResetConfirm = true
                 }
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(TransitTheme.inkSecondary)
