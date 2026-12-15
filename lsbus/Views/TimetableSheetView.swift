@@ -91,15 +91,24 @@ struct TimetableSheetView: View {
                         activeSegmentId = segment.id
                     }
                 } label: {
-                    VStack(spacing: 7) {
-                        HStack(spacing: 4) {
-                            Text("开往")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(isSelected ? TransitTheme.routePine : TransitTheme.inkTertiary)
-                            Text(segment.name)
-                                .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                                .foregroundStyle(isSelected ? TransitTheme.inkPrimary : TransitTheme.inkSecondary)
-                                .lineLimit(1)
+                    let subtitle = segment.directionSubtitle(in: viewModel.segments)
+                    VStack(spacing: subtitle == nil ? 7 : 5) {
+                        VStack(spacing: 2) {
+                            HStack(spacing: 4) {
+                                Text("开往")
+                                    .font(.system(size: 12, weight: .regular))
+                                    .foregroundStyle(isSelected ? TransitTheme.routePine : TransitTheme.inkTertiary)
+                                Text(segment.name)
+                                    .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                    .foregroundStyle(isSelected ? TransitTheme.inkPrimary : TransitTheme.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                            if let subtitle {
+                                Text(subtitle)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(isSelected ? TransitTheme.routePine.opacity(0.9) : TransitTheme.inkTertiary)
+                                    .lineLimit(1)
+                            }
                         }
                         .padding(.horizontal, 8)
                         .padding(.top, 4)

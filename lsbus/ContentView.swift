@@ -230,7 +230,7 @@ struct ContentView: View {
                 Spacer(minLength: 4)
 
                 if let segment = viewModel.currentSegment {
-                    let activeCount = segment.cars.filter { $0.departureState != 0 }.count
+                    let activeCount = segment.cars.filter { $0.isDeparted }.count
                     if activeCount > 0 {
                         Text("\(activeCount)辆在途")
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -264,15 +264,24 @@ struct ContentView: View {
                         viewModel.selectedSegmentId = segment.id
                     }
                 } label: {
-                    VStack(spacing: 8) {
-                        HStack(spacing: 4) {
-                            Text("开往")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(isSelected ? TransitTheme.routePine : TransitTheme.inkTertiary)
-                            Text(segment.name)
-                                .font(.system(size: 15, weight: isSelected ? .bold : .medium))
-                                .foregroundStyle(isSelected ? TransitTheme.inkPrimary : TransitTheme.inkSecondary)
-                                .lineLimit(1)
+                    let subtitle = segment.directionSubtitle(in: viewModel.segments)
+                    VStack(spacing: subtitle == nil ? 8 : 6) {
+                        VStack(spacing: 2) {
+                            HStack(spacing: 4) {
+                                Text("开往")
+                                    .font(.system(size: 12, weight: .regular))
+                                    .foregroundStyle(isSelected ? TransitTheme.routePine : TransitTheme.inkTertiary)
+                                Text(segment.name)
+                                    .font(.system(size: 15, weight: isSelected ? .bold : .medium))
+                                    .foregroundStyle(isSelected ? TransitTheme.inkPrimary : TransitTheme.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                            if let subtitle {
+                                Text(subtitle)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(isSelected ? TransitTheme.routePine.opacity(0.9) : TransitTheme.inkTertiary)
+                                    .lineLimit(1)
+                            }
                         }
                         .padding(.horizontal, 8)
                         .padding(.top, 6)
@@ -406,10 +415,13 @@ struct ContentView: View {
                         let isFirst = index == 0
                         let isLast = index == segment.stations.count - 1
                         let allCarsAtStation = segment.cars(for: station.id)
-                        // Buses stopped at this station (or at the final terminal) sit on the station row;
-                        // buses already departed (`leaveOrStop == 1`) sit on the track segment below.
-                        let stoppedCars = allCarsAtStation.filter { $0.leaveOrStop == 0 || isLast }
-                        let enRouteCars = isLast ? [] : allCarsAtStation.filter { $0.leaveOrStop == 1 }
+                        let departedCars = allCarsAtStation.filter { $0.isDeparted }
+                        // Active departed buses stopped at this station (or at the final terminal) sit on the station row;
+                        // active buses already departed (`leaveOrStop == 1`) sit on the track segment below;
+                        // un-departed pending buses (`departureState != 1`) show a muted pending tag at origin.
+                        let stoppedCars = departedCars.filter { $0.leaveOrStop == 0 || isLast }
+                        let enRouteCars = isLast ? [] : departedCars.filter { $0.leaveOrStop == 1 }
+                        let pendingCars = isLast ? [] : allCarsAtStation.filter { !$0.isDeparted }
                         let isImportant = viewModel.isImportantStation(station.name)
                         let estimate: NextBusEstimate? = isImportant
                             ? segment.nextBusEstimate(forStationAt: index, now: viewModel.refreshTime ?? Date())
@@ -418,6 +430,7 @@ struct ContentView: View {
                         TransitStationRow(
                             station: station,
                             stoppedCars: stoppedCars,
+                            pendingCars: pendingCars,
                             isImportant: isImportant,
                             nextBusEstimate: estimate,
                             isLoadingETA: !viewModel.hasLoadedCarsForCurrentLine,
@@ -462,6 +475,7 @@ struct ContentView: View {
 private struct TransitStationRow: View {
     let station: BusStation
     let stoppedCars: [BusCar]
+    let pendingCars: [BusCar]
     let isImportant: Bool
     let nextBusEstimate: NextBusEstimate?
     let isLoadingETA: Bool
@@ -502,10 +516,13 @@ private struct TransitStationRow: View {
                         }
                     }
 
-                    if !stoppedCars.isEmpty {
+                    if !stoppedCars.isEmpty || !pendingCars.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(stoppedCars) { car in
-                                LiveBusTag(car: car, isEnRoute: false)
+                                LiveBusTag(car: car, mode: .stopped)
+                            }
+                            ForEach(pendingCars) { car in
+                                LiveBusTag(car: car, mode: .pending)
                             }
                         }
                     }
@@ -649,7 +666,7 @@ private struct TransitEnRouteBusRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(cars) { car in
-                    LiveBusTag(car: car, isEnRoute: true)
+                    LiveBusTag(car: car, mode: .enRoute)
                 }
             }
             .padding(.vertical, 5)
@@ -665,30 +682,52 @@ private struct TransitEnRouteBusRow: View {
 // MARK: - Live Bus Tag
 
 private struct LiveBusTag: View {
+    enum Mode {
+        case stopped
+        case enRoute
+        case pending
+    }
+
     let car: BusCar
-    let isEnRoute: Bool
+    let mode: Mode
+
+    private var stateLabel: String {
+        switch mode {
+        case .stopped: return "已进站"
+        case .enRoute: return "行驶中"
+        case .pending: return "待发车"
+        }
+    }
+
+    private var timeLabel: String {
+        mode == .pending ? car.pendingDepartureTime : car.displayTime
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             Text(car.name)
                 .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(TransitTheme.routePine)
+                .foregroundStyle(mode == .pending ? TransitTheme.inkSecondary : TransitTheme.routePine)
 
-            Text(isEnRoute ? "行驶中" : "已进站")
+            Text(stateLabel)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(TransitTheme.routePine.opacity(0.85))
+                .foregroundStyle(mode == .pending ? TransitTheme.inkTertiary : TransitTheme.routePine.opacity(0.85))
 
-            if !car.displayTime.isEmpty {
-                Text(car.displayTime)
+            if !timeLabel.isEmpty {
+                Text(timeLabel)
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(TransitTheme.inkTertiary)
+                    .foregroundStyle(mode == .pending ? TransitTheme.inkSecondary : TransitTheme.inkTertiary)
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(TransitTheme.routePineSoft)
+                .fill(mode == .pending ? TransitTheme.surfaceMuted : TransitTheme.routePineSoft)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(mode == .pending ? TransitTheme.hairline : Color.clear, lineWidth: 1)
         )
     }
 }
@@ -726,7 +765,7 @@ private struct WatchedStationETAColumn: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(TransitTheme.signalAmber)
                     }
-                    Text("约 \(estimatedMinutes) 分钟")
+                    Text(NextBusEstimate.formatDuration(estimatedMinutes, compact: false))
                         .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                         .foregroundStyle(TransitTheme.inkSecondary)
                 }
@@ -740,7 +779,9 @@ private struct WatchedStationETAColumn: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(TransitTheme.inkSecondary)
                 }
-                Text(stopsFromStart == 0 ? "约 \(estimatedMinutes) 分钟" : "距始发\(stopsFromStart)站 约\(estimatedMinutes)分")
+                Text(stopsFromStart == 0
+                     ? NextBusEstimate.formatDuration(estimatedMinutes, compact: false)
+                     : "距始发\(stopsFromStart)站 \(NextBusEstimate.formatDuration(estimatedMinutes, compact: true))")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(TransitTheme.inkTertiary)
 

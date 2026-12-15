@@ -146,6 +146,7 @@ nonisolated final class BusAPIService: BusAPIServiceProtocol, @unchecked Sendabl
                 stationId: bus.StationID.value,
                 stationName: bus.ArriveStaName ?? "",
                 arriveTime: bus.ArriveTime ?? "",
+                sendTime: bus.SendTime?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                 coordinate: bus.BusPostion?.geoCoordinate,
                 leaveOrStop: Int(bus.LeaveOrStop?.value ?? "") ?? 1,
                 departureState: Int(bus.DepartureState?.value ?? "") ?? 1,
